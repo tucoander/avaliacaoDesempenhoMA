@@ -3,51 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-import { SETORES_PADRAO, OPCOES_DEFAULT_RATE_5, OPCOES_DEFAULT_RATE_3, OPCOES_DEFAULT_BOOLEAN } from "@/lib/constants";
+import { SETORES_PADRAO, OPCOES_DEFAULT_RATE_5, OPCOES_DEFAULT_RATE_3, OPCOES_DEFAULT_BOOLEAN, SECOES_INICIAIS_MOCK } from "@/lib/constants";
 import type { Secao, Avaliacao } from "@/types/database";
-
-const SECOES_INICIAIS_MOCK: Secao[] = [
-  {
-    id: "sec-1",
-    titulo: "Competências Técnicas",
-    descricao: "Avalie os conhecimentos específicos e a qualidade das entregas.",
-    ordem: 1,
-    perguntas: [
-      {
-        id: "perg-1",
-        secao_id: "sec-1",
-        texto: "Domínio técnico nas tarefas da função",
-        tipo: "rate_5",
-        opcoes: OPCOES_DEFAULT_RATE_5,
-        ordem: 1
-      },
-      {
-        id: "perg-2",
-        secao_id: "sec-1",
-        texto: "Cumpre os prazos acordados com qualidade?",
-        tipo: "boolean",
-        opcoes: OPCOES_DEFAULT_BOOLEAN,
-        ordem: 2
-      }
-    ]
-  },
-  {
-    id: "sec-2",
-    titulo: "Competências Comportamentais",
-    descricao: "Avalie a postura profissional, relacionamento e comunicação.",
-    ordem: 2,
-    perguntas: [
-      {
-        id: "perg-3",
-        secao_id: "sec-2",
-        texto: "Trabalho em equipe e cooperação",
-        tipo: "rate_3",
-        opcoes: OPCOES_DEFAULT_RATE_3,
-        ordem: 1
-      }
-    ]
-  }
-];
 
 export default function Home() {
   const [carregando, setCarregando] = useState(true);

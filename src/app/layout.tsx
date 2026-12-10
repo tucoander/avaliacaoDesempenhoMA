@@ -49,6 +49,12 @@ export default function RootLayout({
               >
                 Histórico
               </Link>
+              <Link
+                href="/admin/dashboard"
+                className="px-3 py-2 rounded-md text-sm font-medium text-slate-700 hover:text-primary-600 hover:bg-primary-50 transition-colors"
+              >
+                Dashboard
+              </Link>
             </nav>
           </div>
         </header>
