@@ -171,6 +171,7 @@ export default function AdminAvaliacoesPage() {
                   <th className="px-4 py-3">Setor</th>
                   <th className="px-4 py-3">Pontos Fortes</th>
                   <th className="px-4 py-3">Oportunidades</th>
+                  <th className="px-4 py-3 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -193,6 +194,17 @@ export default function AdminAvaliacoesPage() {
                     </td>
                     <td className="px-4 py-3 max-w-xs truncate" title={item.oportunidades || ""}>
                       {item.oportunidades || "-"}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-right">
+                      <Link
+                        href={`/admin/avaliacoes/${item.id}`}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-50 text-primary-700 hover:bg-primary-100 transition-colors border border-primary-200"
+                      >
+                        <span>Ver Avaliação</span>
+                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" />
+                        </svg>
+                      </Link>
                     </td>
                   </tr>
                 ))}
