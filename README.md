@@ -7,13 +7,16 @@ Aplicação web moderna para gerenciamento dinâmico de avaliações de desempen
 ## 1. Principais Funcionalidades
 
 - **Formulário de Avaliação Dinâmico:** Etapas organizadas por seções com barra de progresso, validações e persistência em banco relacional.
-- **Gerenciador de Perguntas e Seções (`/admin/perguntas`):**
-  - Cadastro de seções personalizadas.
+- **Gerenciador de Modelos, Versões e Perguntas (`/admin/perguntas`):**
+  - **Versionamento de Avaliações e Integridade Histórica:** Ao excluir uma pergunta que já possui respostas registradas em avaliações anteriores, o sistema impede que o histórico seja quebrado e oferece a criação de uma nova versão ou novo tipo de avaliação com nome amigável (sem exigir UUIDs).
+  - Gestão de múltiplos tipos de avaliação (ex: "Avaliação Padrão", "Avaliação de Líderes", "Avaliação 2026.2").
+  - Duplicação e clonagem rápida de modelos como novas versões.
+  - Cadastro de seções personalizadas por modelo.
   - Cadastro de perguntas com 3 tipos de escala:
     - **Sim ou Não (`boolean`)** com rótulos customizáveis (ex: "Sim", "Não").
     - **Escala 1 a 3 (`rate_3`)** com o usuário definindo o texto de cada nota (ex: 1="Abaixo", 2="Atende", 3="Supera").
     - **Escala 1 a 5 (`rate_5`)** com o usuário escolhendo cada valor (ex: 1="Péssimo", 5="Ótimo").
-- **Histórico de Avaliações (`/admin/avaliacoes`):** Visualização tabular das avaliações realizadas.
+- **Histórico e Detalhes de Avaliações (`/admin/avaliacoes` e `/admin/avaliacoes/[id]`):** Visualização tabular com filtro por modelo, exibição detalhada com respostas originais de cada versão e exportação para Excel (.xlsx).
 - **Hospedagem Serverless na Vercel:** Alta disponibilidade, build contínuo e sem necessidade de manter servidor Python local.
 
 ---
@@ -22,9 +25,10 @@ Aplicação web moderna para gerenciamento dinâmico de avaliações de desempen
 
 1. Acesse o seu painel do [Supabase](https://supabase.com/) e crie um projeto.
 2. No menu lateral, acesse **SQL Editor**.
-3. Abra o arquivo `supabase/schema.sql` deste projeto, copie o conteúdo e cole no SQL Editor do Supabase.
-4. Clique em **Run** para criar as tabelas (`secoes`, `perguntas`, `avaliacoes`, `respostas`) e as políticas de segurança.
-5. No Supabase, vá em **Project Settings > API** e copie:
+3. Se for uma nova instalação: abra o arquivo `supabase/schema.sql`, copie o conteúdo e execute no SQL Editor.
+4. Se você já possui tabelas criadas no Supabase e deseja atualizar para suportar o Versionamento de Modelos: execute o script `supabase/migration_versoes.sql` no SQL Editor.
+5. **Para limpar o banco antes da entrega final (Reset):** execute o arquivo `supabase/reset_database.sql` no SQL Editor. Ele removerá todas as avaliações e dados de teste, restaurando apenas o modelo padrão limpo.
+6. No Supabase, vá em **Project Settings > API** e copie:
    - **Project URL**
    - **anon public key**
 

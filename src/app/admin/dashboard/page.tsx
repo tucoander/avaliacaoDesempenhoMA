@@ -18,9 +18,9 @@ import {
   Legend
 } from "recharts";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-import { SETORES_PADRAO, SECOES_INICIAIS_MOCK } from "@/lib/constants";
+import { SETORES_PADRAO, SECOES_INICIAIS_MOCK, MODELOS_INICIAIS_MOCK } from "@/lib/constants";
 import { exportarAvaliacoesParaExcel } from "@/lib/exportExcel";
-import type { Avaliacao, Secao, Pergunta, Resposta } from "@/types/database";
+import type { Avaliacao, Secao, Pergunta, Resposta, ModeloAvaliacao } from "@/types/database";
 
 // Paleta de cores para gráficos
 const COLORS_PALETTE = [
@@ -53,12 +53,14 @@ export default function AdminDashboardPage() {
   const [mensagemExportacao, setMensagemExportacao] = useState<string | null>(null);
 
   // Dados brutos
+  const [modelos, setModelos] = useState<ModeloAvaliacao[]>([]);
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
   const [secoes, setSecoes] = useState<Secao[]>([]);
   const [perguntas, setPerguntas] = useState<Pergunta[]>([]);
   const [mapRespostas, setMapRespostas] = useState<Record<string, Record<string, string>>>({});
 
   // Filtros
+  const [filtroModelo, setFiltroModelo] = useState<string>("todos");
   const [filtroSetor, setFiltroSetor] = useState<string>("todos");
   const [filtroGestor, setFiltroGestor] = useState<string>("todos");
   const [filtroPeriodo, setFiltroPeriodo] = useState<string>("todos");
@@ -75,6 +77,7 @@ export default function AdminDashboardPage() {
     try {
       if (!isSupabaseConfigured) {
         // Modo Local (localStorage)
+        const localModelos = localStorage.getItem("app_modelos");
         const localSecoes = localStorage.getItem("app_secoes");
         const localPerguntas = localStorage.getItem("app_perguntas");
         const localAvaliacoes = localStorage.getItem("app_avaliacoes");
@@ -95,6 +98,7 @@ export default function AdminDashboardPage() {
           perg = SECOES_INICIAIS_MOCK.flatMap((s) => s.perguntas || []);
         }
 
+        const mods: ModeloAvaliacao[] = localModelos ? JSON.parse(localModelos) : MODELOS_INICIAIS_MOCK;
         const avsRaw: (Avaliacao & { respostas?: Record<string, string> })[] = localAvaliacoes
           ? JSON.parse(localAvaliacoes)
           : [];
@@ -106,6 +110,7 @@ export default function AdminDashboardPage() {
           }
         });
 
+        setModelos(mods);
         setSecoes(sec);
         setPerguntas(perg);
         setAvaliacoes(avsRaw);
@@ -118,13 +123,15 @@ export default function AdminDashboardPage() {
       }
 
       // Modo Supabase
-      const [secoesRes, perguntasRes, avaliacoesRes, respostasRes] = await Promise.all([
+      const [modelosRes, secoesRes, perguntasRes, avaliacoesRes, respostasRes] = await Promise.all([
+        supabase.from("modelos_avaliacao").select("*").order("created_at", { ascending: true }),
         supabase.from("secoes").select("*").order("ordem", { ascending: true }),
         supabase.from("perguntas").select("*").order("ordem", { ascending: true }),
         supabase.from("avaliacoes").select("*").order("data", { ascending: false }),
         supabase.from("respostas").select("*")
       ]);
 
+      const mods = modelosRes.data || [];
       const sec = secoesRes.data && secoesRes.data.length > 0 ? secoesRes.data : SECOES_INICIAIS_MOCK;
       const perg = perguntasRes.data && perguntasRes.data.length > 0
         ? perguntasRes.data
@@ -141,6 +148,7 @@ export default function AdminDashboardPage() {
         respostasMap[r.avaliacao_id][r.pergunta_id] = r.valor;
       });
 
+      setModelos(mods);
       setSecoes(sec);
       setPerguntas(perg);
       setAvaliacoes(avs);
@@ -185,6 +193,9 @@ export default function AdminDashboardPage() {
   const avaliacoesFiltradas = useMemo(() => {
     const hoje = new Date();
     return avaliacoes.filter((av) => {
+      // Filtro Modelo
+      if (filtroModelo !== "todos" && av.modelo_id !== filtroModelo) return false;
+
       // Filtro Setor
       if (filtroSetor !== "todos" && av.setor !== filtroSetor) return false;
 
@@ -211,7 +222,7 @@ export default function AdminDashboardPage() {
 
       return true;
     });
-  }, [avaliacoes, filtroSetor, filtroGestor, filtroPeriodo]);
+  }, [avaliacoes, filtroModelo, filtroSetor, filtroGestor, filtroPeriodo]);
 
   // Função auxiliar para normalizar nota para escala de 1 a 5
   const normalizarNotaPara5 = (tipo: string, valor: string): number | null => {
@@ -446,9 +457,14 @@ export default function AdminDashboardPage() {
       });
   }, [avaliacoesFiltradas]);
 
-  const temFiltroAtivo = filtroSetor !== "todos" || filtroGestor !== "todos" || filtroPeriodo !== "todos";
+  const temFiltroAtivo =
+    filtroModelo !== "todos" ||
+    filtroSetor !== "todos" ||
+    filtroGestor !== "todos" ||
+    filtroPeriodo !== "todos";
 
   const limparFiltros = () => {
+    setFiltroModelo("todos");
     setFiltroSetor("todos");
     setFiltroGestor("todos");
     setFiltroPeriodo("todos");
@@ -565,7 +581,24 @@ export default function AdminDashboardPage() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* Filtro Modelo */}
+          <div>
+            <label className="block text-xs font-medium text-slate-500 mb-1">Modelo / Tipo</label>
+            <select
+              value={filtroModelo}
+              onChange={(e) => setFiltroModelo(e.target.value)}
+              className="w-full text-sm rounded-lg border-slate-300 shadow-xs focus:border-primary-500 focus:ring-primary-500 bg-slate-50/50 p-2 border"
+            >
+              <option value="todos">Todos os Modelos</option>
+              {modelos.map((mod) => (
+                <option key={mod.id} value={mod.id}>
+                  {mod.nome}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Filtro Setor */}
           <div>
             <label className="block text-xs font-medium text-slate-500 mb-1">Setor</label>

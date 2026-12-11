@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-import { SECOES_INICIAIS_MOCK } from "@/lib/constants";
-import type { Avaliacao, Secao, Pergunta } from "@/types/database";
+import { SECOES_INICIAIS_MOCK, MODELOS_INICIAIS_MOCK } from "@/lib/constants";
+import type { Avaliacao, Secao, Pergunta, ModeloAvaliacao } from "@/types/database";
 
 interface RespostaFormatada {
   pergunta_id: string;
@@ -58,7 +58,10 @@ export default function DetalhesAvaliacaoPage() {
           return;
         }
 
-        setAvaliacao(itemEncontrado);
+        const storedModelos = localStorage.getItem("app_modelos");
+        const mods: ModeloAvaliacao[] = storedModelos ? JSON.parse(storedModelos) : MODELOS_INICIAIS_MOCK;
+        const modEncontrado = mods.find((m) => m.id === itemEncontrado.modelo_id) || mods[0];
+        setAvaliacao({ ...itemEncontrado, modelo: modEncontrado });
 
         // Carrega seções e perguntas
         let secoes: Secao[] = SECOES_INICIAIS_MOCK;
@@ -68,7 +71,8 @@ export default function DetalhesAvaliacaoPage() {
           try {
             const parsedSec: Secao[] = JSON.parse(localSecoes);
             const parsedPerg: Pergunta[] = JSON.parse(localPerguntas);
-            secoes = parsedSec.map((s) => ({
+            const secoesDoModelo = parsedSec.filter((s) => !s.modelo_id || s.modelo_id === itemEncontrado.modelo_id);
+            secoes = (secoesDoModelo.length > 0 ? secoesDoModelo : parsedSec).map((s) => ({
               ...s,
               perguntas: parsedPerg.filter((p) => p.secao_id === s.id)
             }));
@@ -101,7 +105,7 @@ export default function DetalhesAvaliacaoPage() {
       // Modo Supabase
       const { data: avaliacaoData, error: avaliacaoError } = await supabase
         .from("avaliacoes")
-        .select("*")
+        .select("*, modelos_avaliacao(*)")
         .eq("id", id)
         .single();
 
@@ -109,29 +113,55 @@ export default function DetalhesAvaliacaoPage() {
         throw new Error(avaliacaoError?.message || "Avaliação não encontrada no banco de dados.");
       }
 
-      setAvaliacao(avaliacaoData);
+      const avaliacaoFormatada: Avaliacao = {
+        ...avaliacaoData,
+        modelo: avaliacaoData.modelos_avaliacao || undefined
+      };
+      setAvaliacao(avaliacaoFormatada);
 
       // Buscar seções, perguntas e respostas
-      const [secoesRes, perguntasRes, respostasRes] = await Promise.all([
-        supabase.from("secoes").select("*").order("ordem", { ascending: true }),
-        supabase.from("perguntas").select("*").order("ordem", { ascending: true }),
-        supabase.from("respostas").select("*").eq("avaliacao_id", id)
+      // Se houver modelo_id, filtrar as seções pelo modelo_id desta avaliação
+      let secoesQuery = supabase.from("secoes").select("*").order("ordem", { ascending: true });
+      if (avaliacaoData.modelo_id) {
+        secoesQuery = secoesQuery.eq("modelo_id", avaliacaoData.modelo_id);
+      }
+
+      const [secoesRes, respostasRes] = await Promise.all([
+        secoesQuery,
+        supabase.from("respostas").select("*, perguntas(*)").eq("avaliacao_id", id)
       ]);
 
-      const secoesData: Secao[] = secoesRes.data && secoesRes.data.length > 0 ? secoesRes.data : SECOES_INICIAIS_MOCK;
-      const perguntasData: Pergunta[] = perguntasRes.data || [];
+      const secoesData: Secao[] = secoesRes.data && secoesRes.data.length > 0 ? secoesRes.data : [];
       const respostasData = respostasRes.data || [];
 
       // Mapeamento de respostas
       const mapaRespostas: Record<string, string> = {};
+      const perguntasMap = new Map<string, any>();
+
       respostasData.forEach((r: any) => {
         mapaRespostas[r.pergunta_id] = r.valor;
+        if (r.perguntas) {
+          perguntasMap.set(r.pergunta_id, r.perguntas);
+        }
       });
 
+      // Se temos seções do modelo, buscamos todas as perguntas daquelas seções
+      let perguntasData: Pergunta[] = [];
+      if (secoesData.length > 0) {
+        const secoesIds = secoesData.map((s) => s.id);
+        const { data: pergs } = await supabase
+          .from("perguntas")
+          .select("*")
+          .in("secao_id", secoesIds)
+          .order("ordem", { ascending: true });
+        perguntasData = pergs || [];
+      } else {
+        // Fallback: usar perguntas vindas do join com respostas
+        perguntasData = Array.from(perguntasMap.values());
+      }
+
       const secoesMapeadas = secoesData.map((s) => {
-        const pergsDaSecao = perguntasData.length > 0
-          ? perguntasData.filter((p) => p.secao_id === s.id)
-          : (s.perguntas || []);
+        const pergsDaSecao = perguntasData.filter((p) => p.secao_id === s.id);
 
         return {
           titulo: s.titulo,
@@ -148,6 +178,20 @@ export default function DetalhesAvaliacaoPage() {
           })
         };
       });
+
+      // Se não havia seções cadastradas, cria uma seção genérica com as perguntas respondidas
+      if (secoesMapeadas.length === 0 && respostasData.length > 0) {
+        secoesMapeadas.push({
+          titulo: "Perguntas Respondidas",
+          descricao: null,
+          perguntas: respostasData.map((r: any) => ({
+            texto: r.perguntas?.texto || "Pergunta",
+            tipo: r.perguntas?.tipo || "rate_5",
+            valor: r.valor,
+            rotulo: r.perguntas?.opcoes?.[r.valor] || r.valor
+          }))
+        });
+      }
 
       setSecoesComRespostas(secoesMapeadas);
     } catch (e: any) {
@@ -271,10 +315,15 @@ export default function DetalhesAvaliacaoPage() {
       <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
           <div>
-            <span className="text-xs font-bold uppercase tracking-wider text-primary-600">
-              Ficha de Avaliação Individual
-            </span>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight mt-0.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-bold uppercase tracking-wider text-primary-600">
+                Ficha de Avaliação Individual
+              </span>
+              <span className="text-xs font-semibold px-2 py-0.5 rounded bg-primary-50 text-primary-700 border border-primary-200">
+                {avaliacao.modelo?.nome || "Avaliação Padrão"}
+              </span>
+            </div>
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight mt-1">
               {avaliacao.colaborador}
             </h1>
             <p className="text-sm text-slate-500">
@@ -325,7 +374,7 @@ export default function DetalhesAvaliacaoPage() {
                       </span>
                     </div>
 
-                    <div className="shrink-0">
+                    <div className="flex-shrink-0">
                       {renderBadgeResposta(perg.tipo, perg.valor, perg.rotulo)}
                     </div>
                   </div>
@@ -334,66 +383,61 @@ export default function DetalhesAvaliacaoPage() {
             </div>
           ))}
         </div>
-      </div>
 
-      {/* Cartão de Feedbacks Qualitativos e Alinhamentos */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-sm space-y-6">
-        <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
-          <span>💬</span>
-          <span>Feedbacks e Plano de Desenvolvimento</span>
-        </h2>
+        {/* Feedback Qualitativo */}
+        <div className="space-y-4 pt-4 border-t border-slate-100">
+          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+            <span>💡</span>
+            <span>Feedback Qualitativo e Plano de Ação</span>
+          </h2>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* Pontos Fortes */}
-          <div className="bg-emerald-50/50 border border-emerald-100 rounded-xl p-4 space-y-1.5">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
-              <span>🌟</span> Pontos Fortes
-            </h4>
-            <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
-              {avaliacao.pontos_fortes || "Nenhum ponto forte registrado."}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-100 space-y-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                Pontos Fortes
+              </span>
+              <p className="text-sm text-slate-800 whitespace-pre-wrap">
+                {avaliacao.pontos_fortes || "Nenhum ponto forte registrado."}
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl bg-amber-50/50 border border-amber-100 space-y-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                Oportunidades de Melhoria
+              </span>
+              <p className="text-sm text-slate-800 whitespace-pre-wrap">
+                {avaliacao.oportunidades || "Nenhuma oportunidade registrada."}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100 space-y-1">
+            <span className="text-xs font-bold uppercase tracking-wider text-blue-800">
+              Plano de Desenvolvimento Individual (PDI)
+            </span>
+            <p className="text-sm text-slate-800 whitespace-pre-wrap">
+              {avaliacao.plano_desenvolvimento || "Nenhum plano acordado."}
             </p>
           </div>
 
-          {/* Oportunidades de Melhoria */}
-          <div className="bg-amber-50/50 border border-amber-100 rounded-xl p-4 space-y-1.5">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1.5">
-              <span>🎯</span> Oportunidades de Melhoria
-            </h4>
-            <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
-              {avaliacao.oportunidades || "Nenhuma oportunidade registrada."}
-            </p>
-          </div>
-        </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Comentários do(a) Gestor(a)
+              </span>
+              <p className="text-sm text-slate-800 whitespace-pre-wrap">
+                {avaliacao.comentarios_gestor || "Sem comentários adicionais."}
+              </p>
+            </div>
 
-        {/* PDI */}
-        <div className="bg-blue-50/40 border border-blue-100 rounded-xl p-4 space-y-1.5">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-blue-800 flex items-center gap-1.5">
-            <span>🚀</span> Plano de Desenvolvimento Individual (PDI)
-          </h4>
-          <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
-            {avaliacao.plano_desenvolvimento || "Nenhum plano de ação definido."}
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
-          {/* Comentários do Gestor */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1.5">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-              Comentários do Gestor
-            </h4>
-            <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
-              {avaliacao.comentarios_gestor || "Sem comentários adicionais."}
-            </p>
-          </div>
-
-          {/* Comentários do Colaborador */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-1.5">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-              Comentários do Colaborador
-            </h4>
-            <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
-              {avaliacao.comentarios_colaborador || "Sem comentários adicionais."}
-            </p>
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                Comentários do(a) Colaborador(a)
+              </span>
+              <p className="text-sm text-slate-800 whitespace-pre-wrap">
+                {avaliacao.comentarios_colaborador || "Sem comentários adicionais."}
+              </p>
+            </div>
           </div>
         </div>
       </div>
