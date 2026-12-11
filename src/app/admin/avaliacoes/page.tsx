@@ -1,13 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { exportarAvaliacoesParaExcel } from "@/lib/exportExcel";
-import type { Avaliacao } from "@/types/database";
+import { MODELOS_INICIAIS_MOCK } from "@/lib/constants";
+import type { Avaliacao, ModeloAvaliacao } from "@/types/database";
 
 export default function AdminAvaliacoesPage() {
   const [avaliacoes, setAvaliacoes] = useState<Avaliacao[]>([]);
+  const [modelos, setModelos] = useState<ModeloAvaliacao[]>([]);
+  const [filtroModelo, setFiltroModelo] = useState<string>("todos");
   const [carregando, setCarregando] = useState(true);
   const [exportando, setExportando] = useState(false);
   const [mensagemExportacao, setMensagemExportacao] = useState<{
@@ -16,29 +19,48 @@ export default function AdminAvaliacoesPage() {
   } | null>(null);
 
   useEffect(() => {
-    carregarAvaliacoes();
+    carregarDados();
   }, []);
 
-  const carregarAvaliacoes = async () => {
+  const carregarDados = async () => {
     setCarregando(true);
 
     if (!isSupabaseConfigured) {
       const salvas = localStorage.getItem("app_avaliacoes");
-      setAvaliacoes(salvas ? JSON.parse(salvas) : []);
+      const storedModelos = localStorage.getItem("app_modelos");
+
+      const mods: ModeloAvaliacao[] = storedModelos ? JSON.parse(storedModelos) : MODELOS_INICIAIS_MOCK;
+      const avs: Avaliacao[] = salvas ? JSON.parse(salvas) : [];
+
+      const mapModelos = new Map(mods.map((m) => [m.id, m]));
+      const avsComModelo = avs.map((a) => ({
+        ...a,
+        modelo: a.modelo_id ? mapModelos.get(a.modelo_id) : undefined
+      }));
+
+      setModelos(mods);
+      setAvaliacoes(avsComModelo);
       setCarregando(false);
       return;
     }
 
     try {
-      const { data, error } = await supabase
-        .from("avaliacoes")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const [resModelos, resAvaliacoes] = await Promise.all([
+        supabase.from("modelos_avaliacao").select("*").order("created_at", { ascending: true }),
+        supabase.from("avaliacoes").select("*, modelos_avaliacao(*)").order("created_at", { ascending: false })
+      ]);
 
-      if (error) {
-        console.warn("Erro ao buscar avaliações no Supabase:", error);
+      const mods = resModelos.data || [];
+      setModelos(mods);
+
+      if (resAvaliacoes.error) {
+        console.warn("Erro ao buscar avaliações no Supabase:", resAvaliacoes.error);
       } else {
-        setAvaliacoes(data || []);
+        const dadosFormatados = (resAvaliacoes.data || []).map((item: any) => ({
+          ...item,
+          modelo: item.modelos_avaliacao || undefined
+        }));
+        setAvaliacoes(dadosFormatados);
       }
     } catch (e: any) {
       console.error(e);
@@ -67,6 +89,11 @@ export default function AdminAvaliacoesPage() {
       setExportando(false);
     }
   };
+
+  const avaliacoesFiltradas = useMemo(() => {
+    if (filtroModelo === "todos") return avaliacoes;
+    return avaliacoes.filter((a) => a.modelo_id === filtroModelo);
+  }, [avaliacoes, filtroModelo]);
 
   return (
     <div className="space-y-6">
@@ -118,11 +145,26 @@ export default function AdminAvaliacoesPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Histórico de Avaliações</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Consulte as avaliações de desempenho realizadas.
+            Consulte as avaliações de desempenho realizadas por tipo e versão de formulário.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {modelos.length > 1 && (
+            <select
+              value={filtroModelo}
+              onChange={(e) => setFiltroModelo(e.target.value)}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-medium bg-white text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500 shadow-sm"
+            >
+              <option value="todos">Todos os Modelos ({avaliacoes.length})</option>
+              {modelos.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.nome}
+                </option>
+              ))}
+            </select>
+          )}
+
           <button
             onClick={lidarComExportacao}
             disabled={exportando || avaliacoes.length === 0}
@@ -155,9 +197,9 @@ export default function AdminAvaliacoesPage() {
 
       {carregando ? (
         <div className="text-sm text-slate-500">Carregando histórico...</div>
-      ) : avaliacoes.length === 0 ? (
+      ) : avaliacoesFiltradas.length === 0 ? (
         <div className="p-8 text-center bg-white rounded-xl border border-slate-200 text-slate-500 text-sm">
-          Nenhuma avaliação encontrada. Realize uma avaliação na página inicial para vê-la listada aqui.
+          Nenhuma avaliação encontrada{filtroModelo !== "todos" ? " para este modelo selecionado" : ""}. Realize uma avaliação na página inicial para vê-la listada aqui.
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
@@ -166,6 +208,7 @@ export default function AdminAvaliacoesPage() {
               <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase font-semibold text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Data</th>
+                  <th className="px-4 py-3">Modelo / Tipo</th>
                   <th className="px-4 py-3">Colaborador</th>
                   <th className="px-4 py-3">Gestor</th>
                   <th className="px-4 py-3">Setor</th>
@@ -175,10 +218,15 @@ export default function AdminAvaliacoesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {avaliacoes.map((item) => (
+                {avaliacoesFiltradas.map((item) => (
                   <tr key={item.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="px-4 py-3 font-medium text-slate-900 whitespace-nowrap">
                       {item.data}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded text-xs bg-primary-50 text-primary-700 font-semibold border border-primary-200">
+                        {item.modelo?.nome || "Avaliação Padrão"}
+                      </span>
                     </td>
                     <td className="px-4 py-3 font-semibold text-primary-600 whitespace-nowrap">
                       {item.colaborador}

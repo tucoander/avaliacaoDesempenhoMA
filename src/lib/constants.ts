@@ -1,4 +1,4 @@
-import type { Secao } from "@/types/database";
+import type { Secao, ModeloAvaliacao } from "@/types/database";
 
 export const SETORES_PADRAO = [
   "Psicologia",
@@ -27,9 +27,20 @@ export const OPCOES_DEFAULT_BOOLEAN = {
   "false": "Não"
 };
 
+export const MODELOS_INICIAIS_MOCK: ModeloAvaliacao[] = [
+  {
+    id: "mod-padrao",
+    nome: "Avaliação Padrão",
+    descricao: "Modelo principal de avaliação de desempenho por competências",
+    ativo: true,
+    created_at: new Date().toISOString()
+  }
+];
+
 export const SECOES_INICIAIS_MOCK: Secao[] = [
   {
     id: "sec-1",
+    modelo_id: "mod-padrao",
     titulo: "Competências Técnicas",
     descricao: "Avalie os conhecimentos específicos e a qualidade das entregas.",
     ordem: 1,
@@ -54,6 +65,7 @@ export const SECOES_INICIAIS_MOCK: Secao[] = [
   },
   {
     id: "sec-2",
+    modelo_id: "mod-padrao",
     titulo: "Competências Comportamentais",
     descricao: "Avalie a postura profissional, relacionamento e comunicação.",
     ordem: 2,
@@ -69,4 +81,3 @@ export const SECOES_INICIAIS_MOCK: Secao[] = [
     ]
   }
 ];
-
